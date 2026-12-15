@@ -1,23 +1,31 @@
-// Main app: PSU controls + lab tabs + schematic renderer.
+// Main app: PSU controls, lab tabs, schematic renderer, and the jumper-wire UI
+// that connects device jacks (HTML) to circuit lugs (SVG) via a full-page overlay.
 
 (function main() {
   let currentLab = '6.1';
   let currentCircuit = null;
   let solverResult = null;
 
-  // ---- Deep-clone circuits so we can mutate component props per session ----
+  // User-pulled jumper wires: array of { id, jack, lug, color }
+  let userWires = [];
+  let nextWireId = 1;
+  // Wire-in-progress state
+  let wiring = null; // { source: 'jack'|'lug', id, color }
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+
   function cloneCircuit(src) {
     return {
       ...src,
       components: Object.fromEntries(
         Object.entries(src.components).map(([k, v]) => [k, { ...v, props: { ...v.props }, pos: { ...v.pos } }])
       ),
-      wires: src.wires.map(w => ({ ...w })),
-      jacks: src.jacks.map(j => ({ ...j })),
+      internalWires: src.internalWires.map(w => ({ ...w })),
+      inputs: src.inputs.map(i => ({ ...i })),
     };
   }
 
-  // ---- PSU chassis event wiring ----
+  // ---------- PSU wiring ----------
   PSU.init();
   PSU.subscribe(scheduleSolve);
 
@@ -34,7 +42,7 @@
     PSU.setMode(cur === 'parallel' ? 'series' : 'parallel');
   });
 
-  // OVP button: short press = prompt for value / disable; long press = lock
+  // OVP: short press toggles/sets, long press locks
   let ovpT = 0;
   const btnOvp = document.getElementById('btnOvp');
   btnOvp.addEventListener('mousedown', () => { ovpT = Date.now(); });
@@ -42,34 +50,22 @@
     const held = Date.now() - ovpT;
     const ch = PSU.getState().selectedChannel;
     const cRef = ch === 1 ? PSU.getState().ch1 : PSU.getState().ch2;
-    if (held > 500) {
-      PSU.toggleLock();
-      return;
-    }
-    if (cRef.ovp !== null) {
-      PSU.setOvp(ch, null);
-    } else {
-      const v = prompt(`OVP threshold for CH${ch} in volts (1–36), or cancel to leave off:`, '10');
-      if (v !== null) {
-        const n = Math.max(1, Math.min(36, parseFloat(v) || 10));
-        PSU.setOvp(ch, n);
-      }
+    if (held > 500) { PSU.toggleLock(); return; }
+    if (cRef.ovp !== null) PSU.setOvp(ch, null);
+    else {
+      const v = prompt(`OVP for CH${ch} (1–36 V), cancel for off:`, '10');
+      if (v !== null) PSU.setOvp(ch, Math.max(1, Math.min(36, parseFloat(v) || 10)));
     }
   });
 
-  // ---- Lab tab switching ----
+  // ---------- Lab tabs ----------
   document.querySelectorAll('.lab-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      const id = tab.getAttribute('data-lab');
-      switchLab(id);
-    });
+    tab.addEventListener('click', () => switchLab(tab.getAttribute('data-lab')));
   });
 
-  // ---- Apply suggested settings button ----
   document.getElementById('btnApplySettings').addEventListener('click', () => {
     if (!currentCircuit) return;
-    const def = Circuits.circuits[currentLab];
-    PSU.applySettings(def.psu);
+    PSU.applySettings(Circuits.circuits[currentLab].psu);
     const s = PSU.getState();
     s.outputOn = true;
     PSU.renderOutputButton();
@@ -81,31 +77,270 @@
     if (!def) return;
     currentLab = labId;
     currentCircuit = cloneCircuit(def);
+    userWires = [];
+    cancelWiring();
 
     document.querySelectorAll('.lab-tab').forEach(t => {
       t.classList.toggle('active', t.getAttribute('data-lab') === labId);
     });
-
     document.getElementById('labTitle').textContent = def.title;
     document.getElementById('labDesc').textContent = def.desc;
 
-    // Power on but output off; let user press On/Off themselves
     PSU.applySettings(def.psu);
     const s = PSU.getState();
     s.outputOn = false;
     PSU.renderOutputButton();
 
     scheduleSolve();
+    renderSchematic();
     renderSidebar();
+    renderUserWires();
   }
 
-  // ---- Sidebar: editable fields + readings ----
+  // ---------- Device jack click handlers ----------
+  document.querySelectorAll('.jack').forEach(jack => {
+    jack.addEventListener('click', () => {
+      const jackId = jack.getAttribute('data-jack');
+      if (!jackId) return;
+      handleJackClick(jackId, jack);
+    });
+  });
+
+  function handleJackClick(jackId, jackEl) {
+    if (wiring && wiring.source === 'lug') {
+      // Complete wire: lug -> jack
+      addUserWire(jackId, wiring.id, wiring.color);
+      cancelWiring();
+      return;
+    }
+    if (wiring && wiring.source === 'jack' && wiring.id === jackId) {
+      cancelWiring();
+      return;
+    }
+    // Start wire from jack
+    const color = jackId.endsWith('+') ? 'red' : jackId.endsWith('-') ? 'black' : 'green';
+    wiring = { source: 'jack', id: jackId, color, el: jackEl };
+    highlightArmed();
+    showStatus(`Pulling a wire from <strong>${prettyJack(jackId)}</strong> — click a lug on the circuit to connect, or press <kbd>Esc</kbd> to cancel.`);
+    renderUserWires();
+  }
+
+  function prettyJack(id) {
+    return id.replace('psu:', '').replace('+', ' +').replace('-', ' −');
+  }
+  function prettyLug(id, circuit) {
+    const l = circuit.inputs.find(x => x.id === id);
+    return l ? `"${l.label}" lug` : id;
+  }
+
+  // ---------- Schematic (delegated click for lugs) ----------
+  function renderSchematic() {
+    const svg = document.getElementById('schematic');
+    if (!svg || !currentCircuit) return;
+    Circuits.render(svg, currentCircuit, userWires, solverResult);
+    // Re-attach click handlers to lugs
+    svg.querySelectorAll('.sch-lug').forEach(lug => {
+      lug.addEventListener('click', e => {
+        const lugId = lug.getAttribute('data-lug-id');
+        handleLugClick(lugId, lug);
+      });
+    });
+  }
+
+  function handleLugClick(lugId, lugEl) {
+    if (wiring && wiring.source === 'jack') {
+      // Complete wire: jack -> lug
+      addUserWire(wiring.id, lugId, wiring.color);
+      cancelWiring();
+      return;
+    }
+    if (wiring && wiring.source === 'lug' && wiring.id === lugId) {
+      cancelWiring();
+      return;
+    }
+    // Start wire from lug
+    const lug = currentCircuit.inputs.find(l => l.id === lugId);
+    const color = lug ? lug.color : 'black';
+    wiring = { source: 'lug', id: lugId, color };
+    highlightArmed();
+    showStatus(`Pulling from the <strong>"${lug.label}"</strong> lug — click a jack on the device to connect.`);
+    renderUserWires();
+  }
+
+  function addUserWire(jackId, lugId, color) {
+    // Prevent duplicate wires on same lug (lugs should only have one PSU connection normally)
+    // Multiple wires to same lug are OK (shared ground pattern), so don't dedupe lugs.
+    // But avoid exact duplicates:
+    if (userWires.some(w => w.jack === jackId && w.lug === lugId)) return;
+    userWires.push({ id: 'uw' + (nextWireId++), jack: jackId, lug: lugId, color });
+    scheduleSolve();
+    renderUserWires();
+    renderSchematic();
+  }
+
+  function removeUserWire(wireId) {
+    userWires = userWires.filter(w => w.id !== wireId);
+    scheduleSolve();
+    renderUserWires();
+    renderSchematic();
+  }
+
+  function cancelWiring() {
+    wiring = null;
+    highlightArmed();
+    hideStatus();
+    renderUserWires();
+  }
+
+  function highlightArmed() {
+    document.querySelectorAll('.jack').forEach(j =>
+      j.classList.toggle('jack-armed', wiring && wiring.source === 'jack' && wiring.id === j.getAttribute('data-jack'))
+    );
+    document.querySelectorAll('.sch-lug').forEach(l =>
+      l.classList.toggle('armed', wiring && wiring.source === 'lug' && wiring.id === l.getAttribute('data-lug-id'))
+    );
+    // Mark connected jacks
+    const connectedJacks = new Set(userWires.map(w => w.jack));
+    document.querySelectorAll('.jack').forEach(j => {
+      j.classList.toggle('jack-connected', connectedJacks.has(j.getAttribute('data-jack')));
+    });
+  }
+
+  function showStatus(html) {
+    let el = document.getElementById('wireStatus');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'wireStatus';
+      el.className = 'wire-status';
+      document.body.appendChild(el);
+    }
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+  }
+  function hideStatus() {
+    const el = document.getElementById('wireStatus');
+    if (el) el.classList.add('hidden');
+  }
+
+  // ---------- Wire rendering ----------
+  function pointInAppCoords(el) {
+    // Return the CENTER of the element, in app-container coordinates.
+    const app = document.querySelector('.app');
+    if (!app || !el) return { x: 0, y: 0 };
+    const appR = app.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return {
+      x: r.left + r.width / 2 - appR.left + app.scrollLeft,
+      y: r.top + r.height / 2 - appR.top + app.scrollTop,
+    };
+  }
+
+  function lugPointInApp(lugId) {
+    const svg = document.getElementById('schematic');
+    const g = svg?.querySelector(`[data-lug-id="${lugId}"]`);
+    if (!g) return { x: 0, y: 0 };
+    return pointInAppCoords(g);
+  }
+  function jackPointInApp(jackId) {
+    const el = document.querySelector(`[data-jack="${jackId}"]`);
+    return el ? pointInAppCoords(el) : { x: 0, y: 0 };
+  }
+
+  function smoothWirePath(a, b) {
+    // Smooth cubic bezier that sags a bit (looks like a real cable)
+    const midY = (a.y + b.y) / 2;
+    const dx = b.x - a.x;
+    const sag = Math.min(80, Math.abs(dx) * 0.25 + 30);
+    const c1 = { x: a.x, y: a.y + sag };
+    const c2 = { x: b.x, y: b.y - sag * 0.3 };
+    return `M ${a.x} ${a.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.x} ${b.y}`;
+  }
+
+  function renderUserWires() {
+    const layer = document.getElementById('wireLayer');
+    if (!layer) return;
+    const app = document.querySelector('.app');
+    layer.setAttribute('width', app.clientWidth);
+    layer.setAttribute('height', app.scrollHeight);
+    layer.setAttribute('viewBox', `0 0 ${app.clientWidth} ${app.scrollHeight}`);
+    layer.innerHTML = '';
+
+    const outputOn = PSU.getState().outputOn && PSU.getState().powerOn;
+    for (const w of userWires) {
+      const a = jackPointInApp(w.jack);
+      const b = lugPointInApp(w.lug);
+      const live = outputOn ? 'live' : '';
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', smoothWirePath(a, b));
+      path.setAttribute('class', `user-wire ${w.color} ${live}`);
+      path.setAttribute('data-wire-id', w.id);
+      path.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeUserWire(w.id);
+      });
+      // Tooltip
+      const title = document.createElementNS(svgNS, 'title');
+      title.textContent = `${prettyJack(w.jack)} ↔ lug ${w.lug.replace('in:', '')} — click to remove`;
+      path.appendChild(title);
+      layer.appendChild(path);
+    }
+
+    // Ghost wire following cursor while wiring
+    if (wiring && window.__mouseAppPos) {
+      const a = wiring.source === 'jack'
+        ? jackPointInApp(wiring.id)
+        : lugPointInApp(wiring.id);
+      const b = window.__mouseAppPos;
+      const ghost = document.createElementNS(svgNS, 'path');
+      ghost.setAttribute('d', smoothWirePath(a, b));
+      ghost.setAttribute('class', 'ghost-wire');
+      layer.appendChild(ghost);
+    }
+
+    highlightArmed();
+  }
+
+  // Track mouse for ghost wire
+  window.addEventListener('mousemove', e => {
+    const app = document.querySelector('.app');
+    const r = app.getBoundingClientRect();
+    window.__mouseAppPos = {
+      x: e.clientX - r.left + app.scrollLeft,
+      y: e.clientY - r.top + app.scrollTop,
+    };
+    if (wiring) renderUserWires();
+  });
+
+  // Click-away cancels wiring
+  document.addEventListener('click', e => {
+    if (!wiring) return;
+    // If click wasn't on a jack, lug, or user-wire, cancel
+    const onJack = e.target.closest('[data-jack]');
+    const onLug = e.target.closest('.sch-lug');
+    const onWire = e.target.classList && e.target.classList.contains('user-wire');
+    if (!onJack && !onLug && !onWire) cancelWiring();
+  }, true);
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') cancelWiring();
+  });
+
+  window.addEventListener('resize', renderUserWires);
+  window.addEventListener('scroll', renderUserWires);
+
+  // ---------- Sidebar: editable fields + readings ----------
   function renderSidebar() {
     const sidebar = document.getElementById('labSidebar');
     if (!currentCircuit) { sidebar.innerHTML = ''; return; }
 
-    const parts = [];
-    parts.push('<h4>Components</h4>');
+    const chunks = [];
+    chunks.push('<h4>Wiring progress</h4>');
+    const connected = userWires.length;
+    const needed = currentCircuit.inputs.length;
+    chunks.push(`<div class="hint-box">${connected} of ${needed} lugs wired to the device.
+      ${connected < needed ? ' Click a jack on the device, then click the matching lug.' : ' All lugs connected — press On/Off.'}</div>`);
+
+    chunks.push('<h4>Components</h4>');
     for (const [cid, comp] of Object.entries(currentCircuit.components)) {
       const label = comp.label || cid;
       const result = solverResult?.partResults?.get(cid);
@@ -121,47 +356,38 @@
       let editor = '';
       if (comp.editable) {
         if (comp.type === 'resistor' || comp.type === 'lamp' || comp.type === 'motor') {
-          editor = `
-            <div class="sidebar-row">
-              <label>${label}</label>
-              <input type="number" min="1" max="1000000" step="1" value="${comp.props.R}" data-edit="${cid}:R">
-              <span class="unit">Ω</span>
-            </div>`;
+          editor = `<div class="sidebar-row">
+            <label>${label}</label>
+            <input type="number" min="1" max="1000000" step="1" value="${comp.props.R}" data-edit="${cid}:R">
+            <span class="unit">Ω</span>
+          </div>`;
         } else if (comp.type === 'led') {
-          editor = `
-            <div class="sidebar-row">
-              <label>${label} color</label>
-              <select data-edit="${cid}:color">
-                ${['red','green','blue','yellow','white'].map(c =>
-                  `<option value="${c}" ${c===comp.props.color?'selected':''}>${c}</option>`
-                ).join('')}
-              </select>
-              <span></span>
-            </div>
-            <div class="sidebar-row">
-              <label>Vf</label>
-              <input type="number" min="1" max="4" step="0.1" value="${comp.props.Vf}" data-edit="${cid}:Vf">
-              <span class="unit">V</span>
-            </div>`;
+          editor = `<div class="sidebar-row">
+            <label>${label} color</label>
+            <select data-edit="${cid}:color">
+              ${['red','green','blue','yellow','white'].map(c =>
+                `<option value="${c}" ${c===comp.props.color?'selected':''}>${c}</option>`).join('')}
+            </select>
+            <span></span>
+          </div>
+          <div class="sidebar-row">
+            <label>Vf</label>
+            <input type="number" min="1" max="4" step="0.1" value="${comp.props.Vf}" data-edit="${cid}:Vf">
+            <span class="unit">V</span>
+          </div>`;
         }
       }
-
-      parts.push(editor + readingHtml);
+      chunks.push(editor + readingHtml);
     }
 
-    parts.push('<h4>Suggested PSU settings</h4>');
-    const def = Circuits.circuits[currentLab];
-    const setup = [];
-    if (def.psu.mode !== 'independent') setup.push(`<strong>Mode:</strong> ${def.psu.mode}`);
-    if (def.psu.ch1) setup.push(`<strong>CH1:</strong> ${def.psu.ch1.setV ?? 0} V · ${(def.psu.ch1.setI ?? 0.3)} A limit`);
-    if (def.psu.ch2 && def.psu.ch2.setV > 0) setup.push(`<strong>CH2:</strong> ${def.psu.ch2.setV} V · ${def.psu.ch2.setI} A limit`);
-    parts.push(`<div class="hint-box">${setup.join('<br>')}</div>`);
+    chunks.push('<h4>Suggested wiring</h4>');
+    const hints = currentCircuit.inputs.map(l => `<strong>${l.label}</strong> → ${l.hint || '?'}`).join('<br>');
+    chunks.push(`<div class="hint-box">${hints}</div>`);
 
-    sidebar.innerHTML = parts.join('');
+    sidebar.innerHTML = chunks.join('');
 
-    // Bind edits
     sidebar.querySelectorAll('[data-edit]').forEach(el => {
-      el.addEventListener('input', e => {
+      el.addEventListener('input', () => {
         const [cid, field] = el.getAttribute('data-edit').split(':');
         let v = el.value;
         if (field === 'R' || field === 'Vf') v = parseFloat(v) || 0;
@@ -172,21 +398,18 @@
     });
   }
 
-  // ---- Solver loop ----
+  // ---------- Solver loop ----------
   let solveTimer = null;
   function scheduleSolve() {
     clearTimeout(solveTimer);
     solveTimer = setTimeout(doSolve, 16);
   }
-
   function doSolve() {
     if (!currentCircuit) return;
     const psu = PSU.getState();
-    const solverCircuit = Circuits.toSolverCircuit(currentCircuit);
+    const solverCircuit = Circuits.toSolverCircuit(currentCircuit, userWires);
     try {
       solverResult = Solver.solve(psu, solverCircuit);
-
-      // OVP trip
       for (const [chId, r] of solverResult.channelResults.entries()) {
         let ovp = null;
         if (chId === 1 || chId === 12) ovp = psu.ch1.ovp;
@@ -196,21 +419,13 @@
           return;
         }
       }
-
       PSU.updateDisplay(solverResult);
       renderSchematic();
       renderSidebar();
-    } catch (e) {
-      console.error(e);
-    }
+      renderUserWires();
+    } catch (e) { console.error(e); }
   }
 
-  function renderSchematic() {
-    const svg = document.getElementById('schematic');
-    if (!svg || !currentCircuit) return;
-    Circuits.render(svg, currentCircuit, solverResult, true);
-  }
-
-  // ---- Boot ----
+  // ---------- Boot ----------
   switchLab('6.1');
 })();
