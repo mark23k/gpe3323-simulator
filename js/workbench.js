@@ -56,28 +56,59 @@ const Workbench = (() => {
   }
 
   function setupAnchors() {
-    // Place PSU anchors in a row near the top of the canvas
-    // We'll compute positions in resize()
+    // Place PSU terminals at the top of the canvas, grouped into four "jack
+    // blocks" (CH1 pair, GND, CH2 pair, CH3 pair) with a clear title on each.
     anchorsLayer.innerHTML = '';
     const bbox = canvas.getBoundingClientRect();
-    const width = bbox.width;
-    const spacing = Math.min(120, (width - 80) / PSU_TERMINALS.length);
-    const startX = 60;
-    const y = 40;
+    const width = Math.max(bbox.width, 700);
 
-    PSU_TERMINALS.forEach((t, i) => {
-      const x = startX + i * spacing;
-      t._pos = { x, y };
+    const groups = [
+      { title: 'CH1',  items: ['psu:CH1+', 'psu:CH1-'] },
+      { title: 'GND',  items: ['psu:GND'] },
+      { title: 'CH2',  items: ['psu:CH2+', 'psu:CH2-'] },
+      { title: 'CH3 (5V)', items: ['psu:CH3+', 'psu:CH3-'] },
+    ];
+
+    const groupGap = 24;
+    const termGap = 50;
+    // Compute total width needed
+    const groupWidths = groups.map(g => Math.max(78, (g.items.length - 1) * termGap + 50));
+    const totalWidth = groupWidths.reduce((a, b) => a + b, 0) + (groups.length - 1) * groupGap;
+    const startX = Math.max(20, (width - totalWidth) / 2);
+    const y = 50;
+
+    let cursor = startX;
+    groups.forEach((group, gi) => {
+      const gw = groupWidths[gi];
+      // Group background box + title
       const g = document.createElementNS(svgNS, 'g');
       g.setAttribute('class', 'psu-anchor');
-      g.setAttribute('transform', `translate(${x}, ${y})`);
+      g.setAttribute('transform', `translate(${cursor}, 0)`);
       g.innerHTML = `
-        <rect x="-28" y="-28" width="56" height="56" rx="6" fill="#fff" stroke="#ddd"/>
-        <circle class="terminal psu-term" r="10" fill="${t.color}" stroke="#222" stroke-width="2" data-psu-id="${t.id}"/>
-        <circle cx="0" cy="0" r="4" fill="#111"/>
-        <text y="22" text-anchor="middle" font-size="10" font-weight="bold" fill="#333">${t.label}</text>
+        <rect x="0" y="12" width="${gw}" height="74" rx="8" fill="#fff" stroke="#d1d5db" stroke-width="1.5"/>
+        <text x="${gw/2}" y="28" text-anchor="middle" font-size="11" font-weight="700" fill="#374151">${group.title}</text>
       `;
       anchorsLayer.appendChild(g);
+
+      // Each terminal
+      group.items.forEach((termId, ti) => {
+        const t = PSU_TERMINALS.find(x => x.id === termId);
+        const tx = cursor + (gw - (group.items.length - 1) * termGap) / 2 + ti * termGap;
+        const ty = y + 16;
+        t._pos = { x: tx, y: ty };
+        const sign = termId.endsWith('+') ? '+' : termId.endsWith('-') ? '−' : '';
+        const tg = document.createElementNS(svgNS, 'g');
+        tg.setAttribute('class', 'psu-anchor');
+        tg.setAttribute('transform', `translate(${tx}, ${ty})`);
+        tg.innerHTML = `
+          <circle class="terminal psu-term" r="12" fill="${t.color}" stroke="#1f2228" stroke-width="2" data-psu-id="${termId}"/>
+          <circle cx="0" cy="0" r="4" fill="#1a1a1a"/>
+          <text y="24" text-anchor="middle" font-size="11" font-weight="700" fill="${t.color}">${sign || t.label}</text>
+        `;
+        anchorsLayer.appendChild(tg);
+      });
+
+      cursor += gw + groupGap;
     });
   }
 
