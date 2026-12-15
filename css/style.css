@@ -278,6 +278,18 @@ body {
   color: var(--display-glow);
   letter-spacing: 1px;
   text-shadow: 0 0 6px rgba(74, 197, 255, 0.3);
+  transition: color 0.2s;
+}
+.disp-v.cc, .disp-i.cc {
+  color: var(--display-red);
+  text-shadow: 0 0 8px rgba(255, 106, 74, 0.5);
+}
+.disp-mode.cc {
+  animation: ccBlink 1.2s ease-in-out infinite;
+}
+@keyframes ccBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 .disp-i { margin-left: 16px; }
 .disp-unit {

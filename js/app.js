@@ -380,6 +380,36 @@
       chunks.push(editor + readingHtml);
     }
 
+    chunks.push('<h4>Channel status</h4>');
+    const psu = PSU.getState();
+    const outputOn = psu.outputOn && psu.powerOn;
+    function chStatus(chNum, r, setV, setI) {
+      if (!outputOn) return `<div class="reading-box"><div class="rb-name">CH${chNum}</div><div>outputs off</div></div>`;
+      const inCC = r && r.mode === 'CC';
+      const flag = inCC ? '<span style="color:#ff6a4a;font-weight:bold;">CC — voltage limited!</span>' : '<span style="color:#6adb6a;font-weight:bold;">CV — normal</span>';
+      const note = inCC
+        ? `<div style="font-size:10px;color:#889;margin-top:4px;">Load wants more than ${setI.toFixed(3)} A at ${setV} V. Supply is holding current at the limit and voltage dropped to ${r.V.toFixed(2)} V.</div>`
+        : (r && r.I > 0.0001 ? `<div style="font-size:10px;color:#889;margin-top:4px;">Load draws ${Circuits.fmtA(r.I)}. Raise the voltage or lower the current limit to see CC mode.</div>` : '');
+      return `<div class="reading-box">
+        <div class="rb-name">CH${chNum} — ${flag}</div>
+        <div class="rb-vals">
+          <span>V: ${(r?.V ?? 0).toFixed(2)} V</span>
+          <span>I: ${(r?.I ?? 0).toFixed(3)} A</span>
+        </div>
+        ${note}
+      </div>`;
+    }
+    if (psu.mode === 'independent') {
+      chunks.push(chStatus(1, solverResult?.channelResults?.get(1), psu.ch1.setV, psu.ch1.setI));
+      if (psu.ch2.setV > 0) chunks.push(chStatus(2, solverResult?.channelResults?.get(2), psu.ch2.setV, psu.ch2.setI));
+    } else if (psu.mode === 'series') {
+      const r = solverResult?.channelResults?.get(1);
+      chunks.push(chStatus('1+2 (Series)', r, psu.ch1.setV * 2, psu.ch1.setI));
+    } else {
+      const r = solverResult?.channelResults?.get(12);
+      chunks.push(chStatus('1∥2 (Parallel)', r, psu.ch1.setV, psu.ch1.setI * 2));
+    }
+
     chunks.push('<h4>Suggested wiring</h4>');
     const hints = currentCircuit.inputs.map(l => `<strong>${l.label}</strong> → ${l.hint || '?'}`).join('<br>');
     chunks.push(`<div class="hint-box">${hints}</div>`);

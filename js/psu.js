@@ -137,12 +137,18 @@ const PSU = (() => {
       const iEl = document.querySelector(`.disp-i[data-ch="${idx}"]`);
       const mEl = document.querySelector(`.disp-mode[data-ch="${idx}"]`);
       if (outputOn && result) {
-        if (vEl) vEl.textContent = result.V.toFixed(1).padStart(4, '0');
-        if (iEl) iEl.textContent = result.I.toFixed(2);
+        if (vEl) {
+          vEl.textContent = result.V.toFixed(1).padStart(4, '0');
+          vEl.classList.toggle('cc', result.mode === 'CC');
+        }
+        if (iEl) {
+          iEl.textContent = result.I.toFixed(2);
+          iEl.classList.toggle('cc', result.mode === 'CC');
+        }
         if (mEl) { mEl.textContent = result.mode; mEl.className = 'disp-mode ' + result.mode.toLowerCase(); }
       } else {
-        if (vEl) vEl.textContent = fallbackV.toFixed(1).padStart(4, '0');
-        if (iEl) iEl.textContent = '0.00';
+        if (vEl) { vEl.textContent = fallbackV.toFixed(1).padStart(4, '0'); vEl.classList.remove('cc'); }
+        if (iEl) { iEl.textContent = '0.00'; iEl.classList.remove('cc'); }
         if (mEl) { mEl.textContent = 'Set'; mEl.className = 'disp-mode off'; }
       }
     }
@@ -215,10 +221,28 @@ const PSU = (() => {
     window.addEventListener('mouseup', () => { dragging = false; });
   }
 
+  // --- Click-to-type on knob value for precise entry ---
+  function attachValueEdit(valueId, label, min, max, unit, setter) {
+    const container = document.getElementById(valueId)?.parentElement;
+    if (!container) return;
+    container.style.cursor = 'pointer';
+    container.title = `Click to type an exact ${label.toLowerCase()}`;
+    container.addEventListener('click', () => {
+      const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+      const current = valueId === 'voltageVal' ? ch.setV : ch.setI;
+      const v = prompt(`${label} for CH${state.selectedChannel} (${min}–${max} ${unit}):`, current);
+      if (v === null) return;
+      const n = parseFloat(v);
+      if (!isNaN(n)) setter(Math.max(min, Math.min(max, n)));
+    });
+  }
+
   // --- Init ---
   function init() {
     attachKnobDrag('voltageKnob', 0, 32, setVoltage);
     attachKnobDrag('currentKnob', 0, 3, setCurrent);
+    attachValueEdit('voltageVal', 'Voltage', 0, 32, 'V', setVoltage);
+    attachValueEdit('currentVal', 'Current limit', 0.001, 3, 'A', setCurrent);
     renderKnob('voltageKnob', 0, 0, 32);
     renderKnob('currentKnob', 0.3, 0, 3);
     renderOutputButton();
