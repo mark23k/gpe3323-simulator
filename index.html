@@ -34,36 +34,49 @@
         </div>
 
         <div class="display">
-          <div class="disp-inner">
-            <div class="disp-row" id="disp1">
-              <span class="disp-num">1</span>
-              <span class="disp-mode cv" data-ch="1">CV</span>
-              <span class="disp-vals">
-                <span class="disp-v" data-ch="1">00.0</span><span class="disp-unit">V</span>
-                <span class="disp-i" data-ch="1">0.00</span><span class="disp-unit">A</span>
-              </span>
+          <div class="display-bezel">
+            <div class="display-screen">
+              <div class="disp-ch">
+                <div class="disp-ch-top">
+                  <span class="disp-badge">1</span>
+                  <span class="disp-mode" data-ch="1">Set</span>
+                </div>
+                <div class="disp-ch-bot">
+                  <span class="disp-v-wrap"><span class="disp-v off" data-ch="1">00.00</span><span class="disp-unit">V</span></span>
+                  <span class="disp-i-wrap"><span class="disp-i off" data-ch="1">0.300</span><span class="disp-unit">A</span></span>
+                </div>
+              </div>
+
+              <div class="disp-sep"></div>
+
+              <div class="disp-ch">
+                <div class="disp-ch-top">
+                  <span class="disp-badge">2</span>
+                  <span class="disp-mode" data-ch="2">Set</span>
+                </div>
+                <div class="disp-ch-bot">
+                  <span class="disp-v-wrap"><span class="disp-v off" data-ch="2">00.00</span><span class="disp-unit">V</span></span>
+                  <span class="disp-i-wrap"><span class="disp-i off" data-ch="2">0.300</span><span class="disp-unit">A</span></span>
+                </div>
+              </div>
+
+              <div class="disp-sep"></div>
+
+              <div class="disp-ch3-row">
+                <span class="disp-badge">3</span>
+                <span class="disp-5v">5V</span>
+                <span class="disp-state" id="dispState">OFF</span>
+              </div>
+
+              <div class="disp-flags">
+                <span class="flag" id="flagSer">SER</span>
+                <span class="flag" id="flagPara">PARA</span>
+                <span class="flag" id="flagOvp">OVP</span>
+                <span class="flag" id="flagLock">LOCK</span>
+              </div>
             </div>
-            <div class="disp-row" id="disp2">
-              <span class="disp-num">2</span>
-              <span class="disp-mode cv" data-ch="2">CV</span>
-              <span class="disp-vals">
-                <span class="disp-v" data-ch="2">00.0</span><span class="disp-unit">V</span>
-                <span class="disp-i" data-ch="2">0.00</span><span class="disp-unit">A</span>
-              </span>
-            </div>
-            <div class="disp-row disp-row-3" id="disp3">
-              <span class="disp-num">3</span>
-              <span class="disp-5v">5V</span>
-              <span class="disp-state" id="dispState">OFF</span>
-            </div>
-            <div class="disp-flags">
-              <span class="flag" id="flagSer">SER</span>
-              <span class="flag" id="flagPara">PARA</span>
-              <span class="flag" id="flagOvp">OVP</span>
-              <span class="flag" id="flagLock">LOCK</span>
-            </div>
+            <div class="disp-accent"></div>
           </div>
-          <div class="disp-accent"></div>
         </div>
       </div>
 

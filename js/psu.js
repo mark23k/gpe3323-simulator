@@ -132,46 +132,54 @@ const PSU = (() => {
   function updateDisplay(solved) {
     const outputOn = state.outputOn && state.powerOn;
 
-    function fillRow(idx, result, fallbackV) {
+    function fillRow(idx, result, fallbackV, fallbackI) {
       const vEl = document.querySelector(`.disp-v[data-ch="${idx}"]`);
       const iEl = document.querySelector(`.disp-i[data-ch="${idx}"]`);
       const mEl = document.querySelector(`.disp-mode[data-ch="${idx}"]`);
       if (outputOn && result) {
         if (vEl) {
-          vEl.textContent = result.V.toFixed(1).padStart(4, '0');
+          vEl.textContent = result.V.toFixed(2).padStart(5, '0');
+          vEl.classList.remove('off');
           vEl.classList.toggle('cc', result.mode === 'CC');
         }
         if (iEl) {
-          iEl.textContent = result.I.toFixed(2);
+          iEl.textContent = result.I.toFixed(3);
+          iEl.classList.remove('off');
           iEl.classList.toggle('cc', result.mode === 'CC');
         }
-        if (mEl) { mEl.textContent = result.mode; mEl.className = 'disp-mode ' + result.mode.toLowerCase(); }
+        if (mEl) {
+          mEl.textContent = result.mode;
+          mEl.className = 'disp-mode ' + result.mode.toLowerCase();
+        }
       } else {
-        if (vEl) { vEl.textContent = fallbackV.toFixed(1).padStart(4, '0'); vEl.classList.remove('cc'); }
-        if (iEl) { iEl.textContent = '0.00'; iEl.classList.remove('cc'); }
-        if (mEl) { mEl.textContent = 'Set'; mEl.className = 'disp-mode off'; }
+        // Output off → show set values (dimmed) with "Set" label (amber)
+        if (vEl) {
+          vEl.textContent = fallbackV.toFixed(2).padStart(5, '0');
+          vEl.classList.remove('cc');
+          vEl.classList.add('off');
+        }
+        if (iEl) {
+          iEl.textContent = fallbackI.toFixed(3);
+          iEl.classList.remove('cc');
+          iEl.classList.add('off');
+        }
+        if (mEl) { mEl.textContent = 'Set'; mEl.className = 'disp-mode set'; }
       }
     }
 
     if (state.mode === 'independent') {
-      fillRow(1, solved?.channelResults?.get(1), state.ch1.setV);
-      fillRow(2, solved?.channelResults?.get(2), state.ch2.setV);
+      fillRow(1, solved?.channelResults?.get(1), state.ch1.setV, state.ch1.setI);
+      fillRow(2, solved?.channelResults?.get(2), state.ch2.setV, state.ch2.setI);
     } else if (state.mode === 'series') {
       const r = solved?.channelResults?.get(1);
-      fillRow(1, r, state.ch1.setV);
-      fillRow(2, r, state.ch1.setV);
+      // In series, both rows show the same channel reading (virtual +2V)
+      fillRow(1, r, state.ch1.setV, state.ch1.setI);
+      fillRow(2, r, state.ch1.setV, state.ch1.setI);
     } else {
       const r = solved?.channelResults?.get(12);
       const half = r ? { V: r.V, I: r.I / 2, mode: r.mode } : null;
-      fillRow(1, half, state.ch1.setV);
-      fillRow(2, half, state.ch1.setV);
-    }
-
-    // CH3: only its current reading matters
-    const r3 = solved?.channelResults?.get(3);
-    const i3 = document.querySelector('.disp-i[data-ch="3"]');
-    if (i3 && outputOn && r3) {
-      i3.textContent = r3.I.toFixed(2);
+      fillRow(1, half, state.ch1.setV, state.ch1.setI / 2);
+      fillRow(2, half, state.ch1.setV, state.ch1.setI / 2);
     }
   }
 
