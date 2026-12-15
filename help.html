@@ -11,87 +11,59 @@
   h2 { font-size: 16px; margin: 20px 0 8px; color: var(--accent); }
   h3 { font-size: 13px; margin: 14px 0 4px; }
   p, li { line-height: 1.55; margin-bottom: 8px; font-size: 13px; }
-  code { background: #f3f4f6; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+  code, kbd { background: #f3f4f6; padding: 1px 5px; border-radius: 3px; font-size: 12px; font-family: Menlo, monospace; }
   .back { display: inline-block; margin-bottom: 14px; }
   ul, ol { padding-left: 22px; }
-  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
-  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
-  th { background: #f9fafb; }
 </style>
 </head>
 <body>
 <div class="help-wrap">
   <a href="index.html" class="back">← back to simulator</a>
   <h1>GPE-3323A Simulator — Help</h1>
-  <p class="muted">A browser-based reproduction of the GW Instek GPE-3323A triple-output lab supply, with a circuit workbench where you can wire things up and watch real voltages and currents.</p>
+  <p>A browser reproduction of the GW Instek GPE-3323A triple-output lab supply, with eight preset lab circuits from the manual.</p>
 
-  <h2>Power supply controls</h2>
+  <h2>The device</h2>
   <ul>
-    <li><strong>POWER</strong> (the round button): turns the simulated instrument on. The display wakes up but no voltage comes out of the jacks yet.</li>
-    <li><strong>CH1 / CH2 buttons</strong>: pick which channel the big <em>VOLTAGE</em> and <em>CURRENT</em> knobs control.</li>
-    <li><strong>VOLTAGE knob</strong>: 0 to 32 V on CH1/CH2. The value you set is only emitted once outputs are on.</li>
-    <li><strong>CURRENT knob</strong>: the <em>current-limit</em> ceiling. The circuit decides how much actual current to draw — this knob just says "no more than this." Hit the limit and the channel switches to CC mode and the output voltage drops.</li>
-    <li><strong>Series / Parallel</strong>: tie CH1 and CH2 together for higher voltage (up to 64 V) or higher current (up to 6 A). Both buttons out = independent.</li>
-    <li><strong>OVP / Lock</strong>: short-press to arm an over-voltage threshold on the selected channel (opens a dialog); long-press to lock the knobs so nothing moves by accident.</li>
-    <li><strong>On / Off</strong> (the green button): energizes all channels together. This is your emergency-off button too.</li>
+    <li><strong>POWER</strong> (round button, bottom-left): wake the instrument.</li>
+    <li><strong>VOLTAGE knob</strong>: drag up / down (or scroll) to adjust from 0–32 V. It only affects the currently selected channel (CH1 by default). Click <strong>CH1</strong> or <strong>CH2</strong> to switch.</li>
+    <li><strong>CURRENT knob</strong>: current-limit ceiling for the same channel. The load decides the actual current; this knob says "no more than this." When reached, the channel flips from CV to CC and the voltage drops.</li>
+    <li><strong>Series / Parallel</strong>: tie CH1 and CH2 together. Series → up to 64 V, Parallel → up to 6 A. Press again to go back to Independent.</li>
+    <li><strong>OVP / Lock</strong>: short-press arms an over-voltage threshold on the selected channel (prompts for a value); long-press locks the knobs.</li>
+    <li><strong>On / Off</strong> (green button): energize all outputs. Also the emergency-off.</li>
+    <li><strong>CH3</strong>: fixed 5 V / 5 A. Always available when outputs are on.</li>
   </ul>
 
-  <h2>Workbench</h2>
-  <h3>Placing parts</h3>
-  <p>Click any item in the <strong>Components</strong> palette on the left to drop it onto the canvas. Drag parts around; they snap to a 10-pixel grid.</p>
-
-  <h3>Wiring</h3>
-  <p>Every part has a small circle at each end (its terminal). The PSU terminals at the top of the canvas look the same. <strong>Click one terminal</strong>, then <strong>click another</strong>, and a wire connects them. Press <code>Esc</code> or click empty canvas to cancel mid-wire.</p>
-  <p>Red/black color is just cosmetic — the solver treats every wire as zero-resistance.</p>
-
-  <h3>Editing & deleting</h3>
+  <h2>Lab tabs</h2>
+  <p>The tabs below the device are the circuits from chapters 6 and 7 of the lab manual. Click one and the schematic is drawn automatically — PSU jacks on top, parts and wires below.</p>
   <ul>
-    <li>Click a part to open it in the <strong>Inspector</strong> on the right — change resistance, LED color, etc.</li>
-    <li>Click a wire to select it.</li>
-    <li>Right-click a part or wire to delete immediately, or hit <code>Delete</code>/<code>Backspace</code> with it selected.</li>
-    <li><strong>Clear all</strong> wipes the workbench; <strong>Delete selected</strong> removes the current selection.</li>
+    <li>Each lab suggests PSU settings. Click <strong>Apply suggested PSU settings</strong> to set them and turn the output on in one go.</li>
+    <li>You can still adjust the voltage and current yourself using the knobs, or change component values in the right-hand sidebar.</li>
+    <li>Live voltage / current / power for every part shows up in the sidebar, and next to each symbol on the schematic.</li>
   </ul>
 
-  <h3>Presets</h3>
-  <p>Each preset reproduces one of the lab circuits from the guide (6.1 through 7.3). Pick one to see it build itself, then tweak values to experiment.</p>
-
-  <h2>Components</h2>
-  <table>
-    <tr><th>Part</th><th>Model</th><th>Notes</th></tr>
-    <tr><td>Resistor</td><td>Ideal Ω</td><td>1 Ω to 10 MΩ</td></tr>
-    <tr><td>LED</td><td>Piecewise linear (Vf drop when forward)</td><td>Pick color; Vf adjusts</td></tr>
-    <tr><td>Lamp</td><td>Resistive</td><td>Default 20 Ω</td></tr>
-    <tr><td>Motor</td><td>Resistive load</td><td>Default 8 Ω — no back-EMF modeled</td></tr>
-    <tr><td>Voltmeter</td><td>10 MΩ parallel</td><td>Reads the V across its terminals</td></tr>
-    <tr><td>Ammeter</td><td>1 mΩ in series</td><td>Reads the current through it</td></tr>
-    <tr><td>Junction</td><td>Short wire</td><td>Use it as a branch point</td></tr>
-  </table>
+  <h2>Reading the display</h2>
+  <ul>
+    <li><strong>CV</strong> (constant-voltage): the normal case. The channel delivers exactly the voltage you set; current is whatever the load draws.</li>
+    <li><strong>CC</strong> (constant-current): the load is pulling more than the current limit. The supply caps the current and lets the voltage sag.</li>
+    <li><strong>SER / PARA / OVP / LOCK</strong> flags in the display corner light up when those modes are active.</li>
+    <li>CH3 shows just "5V" and the drawn current — it's not adjustable.</li>
+  </ul>
 
   <h2>What's simulated</h2>
   <ul>
-    <li>Modified Nodal Analysis for DC circuits with multiple voltage sources.</li>
-    <li>Three isolated (floating) channels — ground them to each other through the circuit if you need a shared reference.</li>
-    <li>Current limiting: a channel flips from CV to CC when the load tries to draw more than the limit.</li>
-    <li>OVP: energy to the jacks cuts out if a channel reaches the set threshold.</li>
-    <li>Series / Parallel modes tie CH1 and CH2 together internally.</li>
+    <li>DC steady-state circuit analysis (Modified Nodal Analysis solver).</li>
+    <li>Three isolated (floating) channels — connect their grounds through the circuit if you need a shared reference.</li>
+    <li>CV ↔ CC mode switching, per channel.</li>
+    <li>OVP trip (cuts outputs when a channel reaches the set voltage).</li>
+    <li>Series / Parallel modes with correct internal ties.</li>
+    <li>LED forward / reverse behaviour (piecewise-linear).</li>
   </ul>
 
   <h2>What's not simulated</h2>
   <ul>
-    <li>Transient / AC behavior — this is a DC-only steady-state solver.</li>
-    <li>Component tolerances and real-world ripple.</li>
-    <li>Thermal effects, motor back-EMF, LED thermal runaway.</li>
-    <li>Short-circuit arcs — a dead short just maxes the current limit, same as the real instrument.</li>
+    <li>AC, transients, ripple.</li>
+    <li>Component tolerances, thermal effects, motor back-EMF.</li>
   </ul>
-
-  <h2>Keyboard shortcuts</h2>
-  <ul>
-    <li><code>Delete</code> / <code>Backspace</code>: delete the selected part or wire.</li>
-    <li><code>Esc</code>: cancel wiring, clear selection.</li>
-  </ul>
-
-  <h2>Credits</h2>
-  <p>Built to accompany the Hebrew lab guide for the GW Instek GPE-3323A. No code of GW Instek was used.</p>
 </div>
 </body>
 </html>

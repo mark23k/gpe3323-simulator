@@ -18,154 +18,188 @@
 
 <main class="app">
 
-  <!-- =============== LEFT: CONTROL PANEL =============== -->
-  <aside class="controls">
-    <div class="power-section">
-      <button class="big-btn off" id="btnOnOff">
-        <span class="big-btn-label">OUTPUT</span>
-        <span class="big-btn-state" id="btnOnOffState">OFF</span>
-      </button>
+  <!-- ===================== REALISTIC PSU CHASSIS ===================== -->
+  <section class="chassis">
+
+    <!-- Top area: display + brand + right control panel -->
+    <div class="chassis-upper">
+
+      <div class="display-side">
+        <div class="brand-row">
+          <span class="brand-gw">GW INSTEK</span>
+          <span class="brand-model">GPE-3323A</span>
+          <span class="brand-sub">DC Power Supply<br><span class="brand-sub-small">32 V 3 A</span></span>
+        </div>
+
+        <div class="display">
+          <div class="disp-inner">
+            <div class="disp-row" id="disp1">
+              <span class="disp-num">1</span>
+              <span class="disp-mode cv" data-ch="1">CV</span>
+              <span class="disp-vals">
+                <span class="disp-v" data-ch="1">00.0</span><span class="disp-unit">V</span>
+                <span class="disp-i" data-ch="1">0.00</span><span class="disp-unit">A</span>
+              </span>
+            </div>
+            <div class="disp-row" id="disp2">
+              <span class="disp-num">2</span>
+              <span class="disp-mode cv" data-ch="2">CV</span>
+              <span class="disp-vals">
+                <span class="disp-v" data-ch="2">00.0</span><span class="disp-unit">V</span>
+                <span class="disp-i" data-ch="2">0.00</span><span class="disp-unit">A</span>
+              </span>
+            </div>
+            <div class="disp-row disp-row-3" id="disp3">
+              <span class="disp-num">3</span>
+              <span class="disp-5v">5V</span>
+              <span class="disp-state" id="dispState">OFF</span>
+            </div>
+            <div class="disp-flags">
+              <span class="flag" id="flagSer">SER</span>
+              <span class="flag" id="flagPara">PARA</span>
+              <span class="flag" id="flagOvp">OVP</span>
+              <span class="flag" id="flagLock">LOCK</span>
+            </div>
+          </div>
+          <div class="disp-accent"></div>
+        </div>
+      </div>
+
+      <div class="control-panel">
+        <!-- Mode row -->
+        <div class="cp-mode">
+          <div class="cp-mode-label">Series<br>Parallel<br>Independent</div>
+          <div class="cp-mode-btns">
+            <button class="cp-btn" id="btnSeries"></button>
+            <button class="cp-btn" id="btnParallel"></button>
+          </div>
+        </div>
+
+        <!-- Knobs + CH buttons -->
+        <div class="cp-knobs">
+          <div class="cp-knob-col">
+            <div class="cp-knob-label">VOLTAGE</div>
+            <div class="cp-knob" id="voltageKnob">
+              <div class="cp-knob-pointer"></div>
+            </div>
+            <div class="cp-knob-under">OVP</div>
+            <div class="cp-knob-value"><span id="voltageVal">0.0</span> V</div>
+          </div>
+
+          <div class="cp-ch-col">
+            <div class="cp-ch-row">
+              <button class="cp-btn cp-chbtn active" id="btnCh1">CH1</button>
+              <button class="cp-btn cp-chbtn" id="btnCh2">CH2</button>
+            </div>
+            <div class="cp-ch-note">— : Long Push</div>
+          </div>
+
+          <div class="cp-knob-col">
+            <div class="cp-knob-label">CURRENT</div>
+            <div class="cp-knob" id="currentKnob">
+              <div class="cp-knob-pointer"></div>
+            </div>
+            <div class="cp-knob-value"><span id="currentVal">0.30</span> A</div>
+          </div>
+        </div>
+
+        <!-- OVP + On/Off -->
+        <div class="cp-actions">
+          <div class="cp-ovp-col">
+            <button class="cp-btn cp-ovpbtn" id="btnOvp">OVP</button>
+            <div class="cp-ovp-under">Lock</div>
+          </div>
+          <button class="cp-green-btn" id="btnOnOff">
+            <span>On / Off</span>
+          </button>
+        </div>
+      </div>
     </div>
 
-    <div class="channel-card" data-ch="1">
-      <h3>CH1 <span class="range">0–32 V · 3 A</span></h3>
-      <div class="row">
-        <label>Voltage</label>
-        <input type="number" id="ch1v" min="0" max="32" step="0.1" value="0">
-        <span class="unit">V</span>
+    <!-- Bottom row: POWER + jacks -->
+    <div class="chassis-lower">
+      <div class="power-box">
+        <button class="power-btn" id="btnPower" title="POWER">
+          <div class="power-circle"></div>
+        </button>
+        <div class="power-label">
+          POWER
+          <span class="power-icon">▬ I ▬ O</span>
+        </div>
       </div>
-      <div class="row">
-        <label>Current limit</label>
-        <input type="number" id="ch1i" min="0" max="3" step="0.01" value="0.3">
-        <span class="unit">A</span>
-      </div>
-      <div class="row">
-        <label>OVP</label>
-        <input type="number" id="ch1ovp" min="1" max="36" step="1" placeholder="off">
-        <span class="unit">V</span>
-      </div>
-      <div class="readout" id="ch1readout">
-        <span class="r-mode">—</span>
-        <span class="r-v">0.00 V</span>
-        <span class="r-i">0.00 A</span>
+
+      <div class="jack-panel">
+        <div class="jack-grp">
+          <div class="jack-head"><span class="pls">+</span> CH1 <span class="mns">−</span></div>
+          <div class="jack-pair">
+            <div class="jack jack-red" data-jack="psu:CH1+"></div>
+            <div class="jack jack-black" data-jack="psu:CH1-"></div>
+          </div>
+          <div class="jack-foot">0-32V 3A</div>
+        </div>
+
+        <div class="jack-grp jack-grp-single">
+          <div class="jack-head">GND</div>
+          <div class="jack-pair"><div class="jack jack-green" data-jack="psu:GND"></div></div>
+          <div class="jack-foot">&nbsp;</div>
+        </div>
+
+        <div class="jack-grp">
+          <div class="jack-head"><span class="pls">+</span> CH2 <span class="mns">−</span></div>
+          <div class="jack-pair">
+            <div class="jack jack-red" data-jack="psu:CH2+"></div>
+            <div class="jack jack-black" data-jack="psu:CH2-"></div>
+          </div>
+          <div class="jack-foot">0-32V 3A</div>
+        </div>
+
+        <div class="jack-grp">
+          <div class="jack-head"><span class="pls">+</span> CH3 <span class="mns">−</span></div>
+          <div class="jack-pair">
+            <div class="jack jack-red" data-jack="psu:CH3+"></div>
+            <div class="jack jack-black" data-jack="psu:CH3-"></div>
+          </div>
+          <div class="jack-foot">5V , 5A</div>
+        </div>
       </div>
     </div>
-
-    <div class="channel-card" data-ch="2">
-      <h3>CH2 <span class="range">0–32 V · 3 A</span></h3>
-      <div class="row">
-        <label>Voltage</label>
-        <input type="number" id="ch2v" min="0" max="32" step="0.1" value="0">
-        <span class="unit">V</span>
-      </div>
-      <div class="row">
-        <label>Current limit</label>
-        <input type="number" id="ch2i" min="0" max="3" step="0.01" value="0.3">
-        <span class="unit">A</span>
-      </div>
-      <div class="row">
-        <label>OVP</label>
-        <input type="number" id="ch2ovp" min="1" max="36" step="1" placeholder="off">
-        <span class="unit">V</span>
-      </div>
-      <div class="readout" id="ch2readout">
-        <span class="r-mode">—</span>
-        <span class="r-v">0.00 V</span>
-        <span class="r-i">0.00 A</span>
-      </div>
-    </div>
-
-    <div class="channel-card ch3-card">
-      <h3>CH3 <span class="range">5 V fixed · 5 A</span></h3>
-      <div class="readout" id="ch3readout">
-        <span class="r-mode">—</span>
-        <span class="r-v">5.00 V</span>
-        <span class="r-i">0.00 A</span>
-      </div>
-    </div>
-
-    <div class="mode-card">
-      <h3>Channel linking</h3>
-      <div class="mode-buttons">
-        <button class="mode-opt active" data-mode="independent">Independent</button>
-        <button class="mode-opt" data-mode="series">Series (up to 64 V)</button>
-        <button class="mode-opt" data-mode="parallel">Parallel (up to 6 A)</button>
-      </div>
-    </div>
-  </aside>
-
-  <!-- =============== CENTER: WORKBENCH =============== -->
-  <section class="canvas-wrap">
-    <svg id="canvas" class="wb-canvas"></svg>
-    <div class="status-bar" id="statusBar">Set a voltage, press OUTPUT, and wire up a component.</div>
   </section>
 
-  <!-- =============== RIGHT: PARTS & PRESETS =============== -->
-  <aside class="rightpane">
-    <h3>Add a part</h3>
-    <div class="palette-grid">
-      <button class="palette-item" data-add="resistor">
-        <svg viewBox="0 0 60 30"><path d="M4 15 H14 L18 5 L22 25 L26 5 L30 25 L34 5 L38 25 L42 15 H56" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Resistor</span>
-      </button>
-      <button class="palette-item" data-add="led">
-        <svg viewBox="0 0 60 30"><circle cx="30" cy="15" r="7" fill="#e74c3c" stroke="currentColor" stroke-width="1.5"/><line x1="4" y1="15" x2="23" y2="15" stroke="currentColor" stroke-width="2"/><line x1="37" y1="15" x2="56" y2="15" stroke="currentColor" stroke-width="2"/></svg>
-        <span>LED</span>
-      </button>
-      <button class="palette-item" data-add="lamp">
-        <svg viewBox="0 0 60 30"><circle cx="30" cy="15" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M24 11 L36 19 M36 11 L24 19" stroke="currentColor" stroke-width="1"/><line x1="4" y1="15" x2="21" y2="15" stroke="currentColor" stroke-width="2"/><line x1="39" y1="15" x2="56" y2="15" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Lamp</span>
-      </button>
-      <button class="palette-item" data-add="motor">
-        <svg viewBox="0 0 60 30"><circle cx="30" cy="15" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="30" y="19" text-anchor="middle" font-size="11" fill="currentColor" font-family="sans-serif" font-weight="bold">M</text><line x1="4" y1="15" x2="21" y2="15" stroke="currentColor" stroke-width="2"/><line x1="39" y1="15" x2="56" y2="15" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Motor</span>
-      </button>
-      <button class="palette-item" data-add="voltmeter">
-        <svg viewBox="0 0 60 30"><circle cx="30" cy="15" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="30" y="19" text-anchor="middle" font-size="11" fill="currentColor" font-family="sans-serif" font-weight="bold">V</text><line x1="4" y1="15" x2="21" y2="15" stroke="currentColor" stroke-width="2"/><line x1="39" y1="15" x2="56" y2="15" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Voltmeter</span>
-      </button>
-      <button class="palette-item" data-add="ammeter">
-        <svg viewBox="0 0 60 30"><circle cx="30" cy="15" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="30" y="19" text-anchor="middle" font-size="11" fill="currentColor" font-family="sans-serif" font-weight="bold">A</text><line x1="4" y1="15" x2="21" y2="15" stroke="currentColor" stroke-width="2"/><line x1="39" y1="15" x2="56" y2="15" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Ammeter</span>
-      </button>
+  <!-- ===================== LAB TABS + CIRCUIT ===================== -->
+  <section class="labs">
+    <div class="lab-tabs">
+      <button class="lab-tab active" data-lab="6.1">6.1 · Resistor + voltmeter</button>
+      <button class="lab-tab" data-lab="6.2">6.2 · Ammeter in series</button>
+      <button class="lab-tab" data-lab="6.3">6.3 · LED with resistor</button>
+      <button class="lab-tab" data-lab="6.4">6.4 · Two circuits</button>
+      <button class="lab-tab" data-lab="6.5">6.5 · 12V + 5V shared ground</button>
+      <button class="lab-tab" data-lab="7.1">7.1 · ±12V (series)</button>
+      <button class="lab-tab" data-lab="7.2">7.2 · 40V (series)</button>
+      <button class="lab-tab" data-lab="7.3">7.3 · 4A motor (parallel)</button>
     </div>
 
-    <h3>Try a preset</h3>
-    <div class="preset-list">
-      <button class="preset-btn" data-preset="ohm">Resistor + voltmeter</button>
-      <button class="preset-btn" data-preset="current">Ammeter in series</button>
-      <button class="preset-btn" data-preset="led">LED with resistor</button>
-      <button class="preset-btn" data-preset="two">Two circuits at once</button>
-      <button class="preset-btn" data-preset="shared">12V + 5V shared ground</button>
-      <button class="preset-btn" data-preset="dual">±12V (series)</button>
-      <button class="preset-btn" data-preset="hv">40V (series)</button>
-      <button class="preset-btn" data-preset="hc">4A motor (parallel)</button>
-    </div>
+    <div class="lab-view">
+      <div class="lab-header">
+        <h2 id="labTitle">Lab 6.1 · Resistor + voltmeter</h2>
+        <p id="labDesc">Measure the voltage across a 1 kΩ resistor driven by CH1 at 10 V.</p>
+        <button class="apply-btn" id="btnApplySettings">Apply suggested PSU settings</button>
+      </div>
 
-    <h3>Workbench</h3>
-    <div class="wb-actions">
-      <button class="wb-btn" id="btnClear">Clear all</button>
-    </div>
+      <div class="schematic-area">
+        <svg id="schematic" class="schematic" viewBox="0 0 900 400" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
 
-    <div class="inspector" id="inspector">
-      <h3>Selected</h3>
-      <div id="inspectorBody">
-        <p class="muted">Click a part or wire to edit or delete it.</p>
+      <div class="lab-sidebar" id="labSidebar">
+        <!-- component editors + live readings injected here -->
       </div>
     </div>
-
-    <div class="hint">
-      <strong>How to wire:</strong> click a small circle (terminal), then click another circle. Right-click or press <kbd>Delete</kbd> to remove.
-    </div>
-  </aside>
+  </section>
 
 </main>
 
 <script src="js/solver.js"></script>
-<script src="js/components.js"></script>
+<script src="js/circuits.js"></script>
 <script src="js/psu.js"></script>
-<script src="js/workbench.js"></script>
-<script src="js/presets.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

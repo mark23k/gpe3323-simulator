@@ -1,5 +1,4 @@
-// Power supply state. Simplified: no POWER button (always on), direct number
-// inputs per channel, three mode buttons.
+// Power supply state + wiring to the realistic chassis controls.
 
 const PSU = (() => {
   const state = {
@@ -8,6 +7,8 @@ const PSU = (() => {
     mode: 'independent',
     ch1: { setV: 0.0, setI: 0.3, ovp: null },
     ch2: { setV: 0.0, setI: 0.3, ovp: null },
+    selectedChannel: 1,
+    locked: false,
     tripped: {},
   };
 
@@ -15,9 +16,30 @@ const PSU = (() => {
   function subscribe(fn) { listeners.push(fn); }
   function emit() { listeners.forEach(fn => fn(state)); }
 
-  function setChValue(ch, field, value) {
-    const c = ch === 1 ? state.ch1 : state.ch2;
-    c[field] = value;
+  // --- Setters ---
+  function setChannel(n) {
+    state.selectedChannel = n;
+    document.getElementById('btnCh1').classList.toggle('active', n === 1);
+    document.getElementById('btnCh2').classList.toggle('active', n === 2);
+    syncKnobsFromState();
+    emit();
+  }
+
+  function setVoltage(v) {
+    if (state.locked) return;
+    const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+    ch.setV = Math.max(0, Math.min(32, v));
+    document.getElementById('voltageVal').textContent = ch.setV.toFixed(1);
+    renderKnob('voltageKnob', ch.setV, 0, 32);
+    emit();
+  }
+
+  function setCurrent(i) {
+    if (state.locked) return;
+    const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+    ch.setI = Math.max(0.001, Math.min(3, i));
+    document.getElementById('currentVal').textContent = ch.setI.toFixed(2);
+    renderKnob('currentKnob', ch.setI, 0, 3);
     emit();
   }
 
@@ -25,27 +47,48 @@ const PSU = (() => {
     if (state.mode === m) return;
     state.mode = m;
     state.outputOn = false;
-    document.querySelectorAll('.mode-opt').forEach(b => {
-      b.classList.toggle('active', b.dataset.mode === m);
-    });
+    document.getElementById('btnSeries').classList.toggle('pressed', m === 'series' || m === 'parallel');
+    document.getElementById('btnParallel').classList.toggle('pressed', m === 'parallel');
+    document.getElementById('flagSer').classList.toggle('active', m === 'series');
+    document.getElementById('flagPara').classList.toggle('active', m === 'parallel');
+    renderOutputButton();
+    emit();
+  }
+
+  function cycleMode() {
+    // Independent → Series → Parallel → Independent
+    const next = { independent: 'series', series: 'parallel', parallel: 'independent' };
+    setMode(next[state.mode]);
+  }
+
+  function togglePower() {
+    state.powerOn = !state.powerOn;
+    if (!state.powerOn) state.outputOn = false;
+    document.getElementById('btnPower').classList.toggle('on', state.powerOn);
     renderOutputButton();
     emit();
   }
 
   function toggleOutput() {
+    if (!state.powerOn) return;
     state.tripped = {};
     state.outputOn = !state.outputOn;
     renderOutputButton();
     emit();
   }
 
-  function renderOutputButton() {
-    const btn = document.getElementById('btnOnOff');
-    const label = document.getElementById('btnOnOffState');
-    if (!btn) return;
-    btn.classList.toggle('on', state.outputOn);
-    btn.classList.toggle('off', !state.outputOn);
-    label.textContent = state.outputOn ? 'ON' : 'OFF';
+  function toggleLock() {
+    state.locked = !state.locked;
+    document.getElementById('flagLock').classList.toggle('active', state.locked);
+    emit();
+  }
+
+  function setOvp(ch, v) {
+    const c = ch === 1 ? state.ch1 : state.ch2;
+    c.ovp = v;
+    const anyOvp = state.ch1.ovp !== null || state.ch2.ovp !== null;
+    document.getElementById('flagOvp').classList.toggle('active', anyOvp);
+    emit();
   }
 
   function trip(channelId, reason) {
@@ -57,52 +100,135 @@ const PSU = (() => {
     return true;
   }
 
-  function updateReadouts(solved) {
+  // --- Visual rendering ---
+  function renderKnob(id, value, min, max) {
+    const k = document.getElementById(id);
+    if (!k) return;
+    const frac = (value - min) / (max - min);
+    // Range of rotation: -135° to +135° (full knob sweep)
+    const angle = -135 + frac * 270;
+    const pointer = k.querySelector('.cp-knob-pointer');
+    if (pointer) pointer.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+  }
+
+  function syncKnobsFromState() {
+    const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+    document.getElementById('voltageVal').textContent = ch.setV.toFixed(1);
+    document.getElementById('currentVal').textContent = ch.setI.toFixed(2);
+    renderKnob('voltageKnob', ch.setV, 0, 32);
+    renderKnob('currentKnob', ch.setI, 0, 3);
+  }
+
+  function renderOutputButton() {
+    const btn = document.getElementById('btnOnOff');
+    const disp = document.getElementById('dispState');
+    if (!btn || !disp) return;
+    const active = state.outputOn && state.powerOn;
+    btn.classList.toggle('on', active);
+    disp.textContent = active ? 'ON' : 'OFF';
+    disp.classList.toggle('on', active);
+  }
+
+  function updateDisplay(solved) {
     const outputOn = state.outputOn && state.powerOn;
 
-    function fillReadout(cardId, r, fallbackV) {
-      const el = document.getElementById(cardId);
-      if (!el) return;
-      const mode = el.querySelector('.r-mode');
-      const v = el.querySelector('.r-v');
-      const i = el.querySelector('.r-i');
-      if (outputOn && r) {
-        mode.textContent = r.mode;
-        mode.className = 'r-mode ' + r.mode.toLowerCase();
-        v.textContent = r.V.toFixed(2) + ' V';
-        i.textContent = r.I.toFixed(3) + ' A';
+    function fillRow(idx, result, fallbackV) {
+      const vEl = document.querySelector(`.disp-v[data-ch="${idx}"]`);
+      const iEl = document.querySelector(`.disp-i[data-ch="${idx}"]`);
+      const mEl = document.querySelector(`.disp-mode[data-ch="${idx}"]`);
+      if (outputOn && result) {
+        if (vEl) vEl.textContent = result.V.toFixed(1).padStart(4, '0');
+        if (iEl) iEl.textContent = result.I.toFixed(2);
+        if (mEl) { mEl.textContent = result.mode; mEl.className = 'disp-mode ' + result.mode.toLowerCase(); }
       } else {
-        mode.textContent = 'off';
-        mode.className = 'r-mode';
-        v.textContent = fallbackV.toFixed(2) + ' V';
-        i.textContent = '0.000 A';
+        if (vEl) vEl.textContent = fallbackV.toFixed(1).padStart(4, '0');
+        if (iEl) iEl.textContent = '0.00';
+        if (mEl) { mEl.textContent = 'Set'; mEl.className = 'disp-mode off'; }
       }
     }
 
     if (state.mode === 'independent') {
-      fillReadout('ch1readout', solved?.channelResults?.get(1), state.ch1.setV);
-      fillReadout('ch2readout', solved?.channelResults?.get(2), state.ch2.setV);
+      fillRow(1, solved?.channelResults?.get(1), state.ch1.setV);
+      fillRow(2, solved?.channelResults?.get(2), state.ch2.setV);
     } else if (state.mode === 'series') {
-      const r1 = solved?.channelResults?.get(1);
-      // Both halves of series share the same "ch1" setting
-      fillReadout('ch1readout', r1, state.ch1.setV);
-      fillReadout('ch2readout', r1, state.ch1.setV);
+      const r = solved?.channelResults?.get(1);
+      fillRow(1, r, state.ch1.setV);
+      fillRow(2, r, state.ch1.setV);
     } else {
-      const r12 = solved?.channelResults?.get(12);
-      // Show parallel aggregate on both cards
-      const rHalf = r12 ? { V: r12.V, I: r12.I / 2, mode: r12.mode } : null;
-      fillReadout('ch1readout', rHalf, state.ch1.setV);
-      fillReadout('ch2readout', rHalf, state.ch1.setV);
+      const r = solved?.channelResults?.get(12);
+      const half = r ? { V: r.V, I: r.I / 2, mode: r.mode } : null;
+      fillRow(1, half, state.ch1.setV);
+      fillRow(2, half, state.ch1.setV);
     }
 
-    // CH3 always 5V
-    fillReadout('ch3readout', solved?.channelResults?.get(3), 5.0);
+    // CH3: only its current reading matters
+    const r3 = solved?.channelResults?.get(3);
+    const i3 = document.querySelector('.disp-i[data-ch="3"]');
+    if (i3 && outputOn && r3) {
+      i3.textContent = r3.I.toFixed(2);
+    }
   }
 
   function getState() { return state; }
 
+  function applySettings(psuSettings) {
+    if (psuSettings.mode) {
+      setMode(psuSettings.mode);
+    }
+    if (psuSettings.ch1) Object.assign(state.ch1, psuSettings.ch1);
+    if (psuSettings.ch2) Object.assign(state.ch2, psuSettings.ch2);
+    syncKnobsFromState();
+    renderOutputButton();
+    const anyOvp = state.ch1.ovp !== null || state.ch2.ovp !== null;
+    document.getElementById('flagOvp').classList.toggle('active', anyOvp);
+    emit();
+  }
+
+  // --- Knob drag handler ---
+  function attachKnobDrag(id, min, max, setter) {
+    const k = document.getElementById(id);
+    if (!k) return;
+    let dragging = false, startY = 0, startValue = 0;
+
+    k.addEventListener('mousedown', e => {
+      dragging = true;
+      startY = e.clientY;
+      const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+      startValue = id === 'voltageKnob' ? ch.setV : ch.setI;
+      e.preventDefault();
+    });
+    k.addEventListener('wheel', e => {
+      e.preventDefault();
+      const ch = state.selectedChannel === 1 ? state.ch1 : state.ch2;
+      const cur = id === 'voltageKnob' ? ch.setV : ch.setI;
+      const step = (max - min) / 200;
+      setter(cur - Math.sign(e.deltaY) * step);
+    }, { passive: false });
+    window.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      const dy = startY - e.clientY;
+      const range = max - min;
+      // 200 pixels of drag = full range
+      const newVal = startValue + (dy / 200) * range;
+      setter(newVal);
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+  }
+
+  // --- Init ---
+  function init() {
+    attachKnobDrag('voltageKnob', 0, 32, setVoltage);
+    attachKnobDrag('currentKnob', 0, 3, setCurrent);
+    renderKnob('voltageKnob', 0, 0, 32);
+    renderKnob('currentKnob', 0.3, 0, 3);
+    renderOutputButton();
+    document.getElementById('btnPower').classList.toggle('on', state.powerOn);
+  }
+
   return {
-    state, getState, subscribe,
-    setChValue, setMode, toggleOutput, trip, updateReadouts, renderOutputButton,
+    state, getState, subscribe, init,
+    setChannel, setVoltage, setCurrent, setMode, cycleMode,
+    togglePower, toggleOutput, toggleLock, setOvp, trip,
+    updateDisplay, applySettings, syncKnobsFromState, renderOutputButton,
   };
 })();

@@ -1,78 +1,178 @@
-// Wire everything together.
+// Main app: PSU controls + lab tabs + schematic renderer.
 
 (function main() {
-  Workbench.init({
-    onChange: scheduleSolve,
-    onSelect: updateInspector,
-  });
+  let currentLab = '6.1';
+  let currentCircuit = null;
+  let solverResult = null;
 
+  // ---- Deep-clone circuits so we can mutate component props per session ----
+  function cloneCircuit(src) {
+    return {
+      ...src,
+      components: Object.fromEntries(
+        Object.entries(src.components).map(([k, v]) => [k, { ...v, props: { ...v.props }, pos: { ...v.pos } }])
+      ),
+      wires: src.wires.map(w => ({ ...w })),
+      jacks: src.jacks.map(j => ({ ...j })),
+    };
+  }
+
+  // ---- PSU chassis event wiring ----
+  PSU.init();
   PSU.subscribe(scheduleSolve);
-  PSU.renderOutputButton();
 
-  // ---------- Output button ----------
+  document.getElementById('btnPower').addEventListener('click', PSU.togglePower);
   document.getElementById('btnOnOff').addEventListener('click', PSU.toggleOutput);
-
-  // ---------- Channel inputs ----------
-  function bindCh(chNum) {
-    document.getElementById('ch' + chNum + 'v').addEventListener('input', e => {
-      const v = Math.max(0, Math.min(32, parseFloat(e.target.value) || 0));
-      PSU.setChValue(chNum, 'setV', v);
-    });
-    document.getElementById('ch' + chNum + 'i').addEventListener('input', e => {
-      const i = Math.max(0.001, Math.min(3, parseFloat(e.target.value) || 0.001));
-      PSU.setChValue(chNum, 'setI', i);
-    });
-    document.getElementById('ch' + chNum + 'ovp').addEventListener('input', e => {
-      const raw = e.target.value.trim();
-      const ovp = raw === '' ? null : Math.max(1, Math.min(36, parseFloat(raw) || 1));
-      PSU.setChValue(chNum, 'ovp', ovp);
-    });
-  }
-  bindCh(1);
-  bindCh(2);
-
-  // ---------- Mode buttons ----------
-  document.querySelectorAll('.mode-opt').forEach(btn => {
-    btn.addEventListener('click', () => PSU.setMode(btn.dataset.mode));
+  document.getElementById('btnCh1').addEventListener('click', () => PSU.setChannel(1));
+  document.getElementById('btnCh2').addEventListener('click', () => PSU.setChannel(2));
+  document.getElementById('btnSeries').addEventListener('click', () => {
+    const cur = PSU.getState().mode;
+    PSU.setMode(cur === 'series' || cur === 'parallel' ? 'independent' : 'series');
+  });
+  document.getElementById('btnParallel').addEventListener('click', () => {
+    const cur = PSU.getState().mode;
+    PSU.setMode(cur === 'parallel' ? 'series' : 'parallel');
   });
 
-  // ---------- Palette ----------
-  document.querySelectorAll('.palette-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const type = btn.getAttribute('data-add');
-      const n = Workbench.getParts().length;
-      const x = 180 + (n % 4) * 130;
-      const y = 180 + Math.floor(n / 4) * 100;
-      Workbench.addPart(type, x, y);
+  // OVP button: short press = prompt for value / disable; long press = lock
+  let ovpT = 0;
+  const btnOvp = document.getElementById('btnOvp');
+  btnOvp.addEventListener('mousedown', () => { ovpT = Date.now(); });
+  btnOvp.addEventListener('mouseup', () => {
+    const held = Date.now() - ovpT;
+    const ch = PSU.getState().selectedChannel;
+    const cRef = ch === 1 ? PSU.getState().ch1 : PSU.getState().ch2;
+    if (held > 500) {
+      PSU.toggleLock();
+      return;
+    }
+    if (cRef.ovp !== null) {
+      PSU.setOvp(ch, null);
+    } else {
+      const v = prompt(`OVP threshold for CH${ch} in volts (1–36), or cancel to leave off:`, '10');
+      if (v !== null) {
+        const n = Math.max(1, Math.min(36, parseFloat(v) || 10));
+        PSU.setOvp(ch, n);
+      }
+    }
+  });
+
+  // ---- Lab tab switching ----
+  document.querySelectorAll('.lab-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const id = tab.getAttribute('data-lab');
+      switchLab(id);
     });
   });
 
-  // ---------- Presets ----------
-  document.querySelectorAll('.preset-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      Presets.load(btn.getAttribute('data-preset'));
-      syncInputsFromState();
-    });
-  });
-
-  document.getElementById('btnClear').addEventListener('click', () => Workbench.clearAll());
-
-  // Keep channel-input boxes in sync with PSU state (presets push values in)
-  function syncInputsFromState() {
+  // ---- Apply suggested settings button ----
+  document.getElementById('btnApplySettings').addEventListener('click', () => {
+    if (!currentCircuit) return;
+    const def = Circuits.circuits[currentLab];
+    PSU.applySettings(def.psu);
     const s = PSU.getState();
-    document.getElementById('ch1v').value = s.ch1.setV;
-    document.getElementById('ch1i').value = s.ch1.setI;
-    document.getElementById('ch1ovp').value = s.ch1.ovp ?? '';
-    document.getElementById('ch2v').value = s.ch2.setV;
-    document.getElementById('ch2i').value = s.ch2.setI;
-    document.getElementById('ch2ovp').value = s.ch2.ovp ?? '';
-    document.querySelectorAll('.mode-opt').forEach(b => {
-      b.classList.toggle('active', b.dataset.mode === s.mode);
-    });
+    s.outputOn = true;
     PSU.renderOutputButton();
+    scheduleSolve();
+  });
+
+  function switchLab(labId) {
+    const def = Circuits.circuits[labId];
+    if (!def) return;
+    currentLab = labId;
+    currentCircuit = cloneCircuit(def);
+
+    document.querySelectorAll('.lab-tab').forEach(t => {
+      t.classList.toggle('active', t.getAttribute('data-lab') === labId);
+    });
+
+    document.getElementById('labTitle').textContent = def.title;
+    document.getElementById('labDesc').textContent = def.desc;
+
+    // Power on but output off; let user press On/Off themselves
+    PSU.applySettings(def.psu);
+    const s = PSU.getState();
+    s.outputOn = false;
+    PSU.renderOutputButton();
+
+    scheduleSolve();
+    renderSidebar();
   }
 
-  // ---------- Solver loop ----------
+  // ---- Sidebar: editable fields + readings ----
+  function renderSidebar() {
+    const sidebar = document.getElementById('labSidebar');
+    if (!currentCircuit) { sidebar.innerHTML = ''; return; }
+
+    const parts = [];
+    parts.push('<h4>Components</h4>');
+    for (const [cid, comp] of Object.entries(currentCircuit.components)) {
+      const label = comp.label || cid;
+      const result = solverResult?.partResults?.get(cid);
+      const readingHtml = result ? `
+        <div class="reading-box">
+          <div class="rb-name">${label}</div>
+          <div class="rb-vals">
+            <span>V: ${Circuits.fmtV(Math.abs(result.V))}</span>
+            <span>I: ${Circuits.fmtA(Math.abs(result.I))}</span>
+          </div>
+        </div>` : '';
+
+      let editor = '';
+      if (comp.editable) {
+        if (comp.type === 'resistor' || comp.type === 'lamp' || comp.type === 'motor') {
+          editor = `
+            <div class="sidebar-row">
+              <label>${label}</label>
+              <input type="number" min="1" max="1000000" step="1" value="${comp.props.R}" data-edit="${cid}:R">
+              <span class="unit">Ω</span>
+            </div>`;
+        } else if (comp.type === 'led') {
+          editor = `
+            <div class="sidebar-row">
+              <label>${label} color</label>
+              <select data-edit="${cid}:color">
+                ${['red','green','blue','yellow','white'].map(c =>
+                  `<option value="${c}" ${c===comp.props.color?'selected':''}>${c}</option>`
+                ).join('')}
+              </select>
+              <span></span>
+            </div>
+            <div class="sidebar-row">
+              <label>Vf</label>
+              <input type="number" min="1" max="4" step="0.1" value="${comp.props.Vf}" data-edit="${cid}:Vf">
+              <span class="unit">V</span>
+            </div>`;
+        }
+      }
+
+      parts.push(editor + readingHtml);
+    }
+
+    parts.push('<h4>Suggested PSU settings</h4>');
+    const def = Circuits.circuits[currentLab];
+    const setup = [];
+    if (def.psu.mode !== 'independent') setup.push(`<strong>Mode:</strong> ${def.psu.mode}`);
+    if (def.psu.ch1) setup.push(`<strong>CH1:</strong> ${def.psu.ch1.setV ?? 0} V · ${(def.psu.ch1.setI ?? 0.3)} A limit`);
+    if (def.psu.ch2 && def.psu.ch2.setV > 0) setup.push(`<strong>CH2:</strong> ${def.psu.ch2.setV} V · ${def.psu.ch2.setI} A limit`);
+    parts.push(`<div class="hint-box">${setup.join('<br>')}</div>`);
+
+    sidebar.innerHTML = parts.join('');
+
+    // Bind edits
+    sidebar.querySelectorAll('[data-edit]').forEach(el => {
+      el.addEventListener('input', e => {
+        const [cid, field] = el.getAttribute('data-edit').split(':');
+        let v = el.value;
+        if (field === 'R' || field === 'Vf') v = parseFloat(v) || 0;
+        if (field === 'R') v = Math.max(1, v);
+        currentCircuit.components[cid].props[field] = v;
+        scheduleSolve();
+      });
+    });
+  }
+
+  // ---- Solver loop ----
   let solveTimer = null;
   function scheduleSolve() {
     clearTimeout(solveTimer);
@@ -80,92 +180,37 @@
   }
 
   function doSolve() {
+    if (!currentCircuit) return;
     const psu = PSU.getState();
-    const circuit = Workbench.getCircuit();
+    const solverCircuit = Circuits.toSolverCircuit(currentCircuit);
     try {
-      const result = Solver.solve(psu, circuit);
-      Workbench.updateResults(result);
-      PSU.updateReadouts(result);
+      solverResult = Solver.solve(psu, solverCircuit);
 
-      // OVP trip check
-      for (const [chId, r] of result.channelResults.entries()) {
+      // OVP trip
+      for (const [chId, r] of solverResult.channelResults.entries()) {
         let ovp = null;
         if (chId === 1 || chId === 12) ovp = psu.ch1.ovp;
         else if (chId === 2) ovp = psu.ch2.ovp;
         if (ovp !== null && r.V >= ovp - 1e-6 && psu.outputOn) {
           PSU.trip(chId, `OVP ${ovp}V exceeded`);
-          Workbench.setStatus(`OVP tripped on CH${chId === 12 ? '1+2' : chId}: output off.`);
           return;
         }
       }
 
-      updateInspector(Workbench.getSelected());
+      PSU.updateDisplay(solverResult);
+      renderSchematic();
+      renderSidebar();
     } catch (e) {
       console.error(e);
-      Workbench.setStatus('Solver error: ' + e.message);
     }
   }
 
-  // ---------- Inspector ----------
-  function updateInspector(sel) {
-    const body = document.getElementById('inspectorBody');
-    if (!sel) {
-      body.innerHTML = `<p class="muted">Click a part or wire to edit or delete it.</p>`;
-      return;
-    }
-    if (sel.kind === 'part') {
-      const part = Workbench.getParts().find(p => p.id === sel.id);
-      if (!part) return;
-      const def = Components.types[part.type];
-      const result = Workbench._lastResult?.partResults?.get(part.id);
-      const fields = def.editFields(part, scheduleSolve);
-      body.innerHTML = `
-        <div style="font-weight:600;margin-bottom:8px;">${def.name}</div>
-        ${fields.map((f, i) => renderField(f, i)).join('')}
-        <div class="inspector-readout">
-          <div><span class="k">Voltage:</span> ${result ? Components.fmtV(result.V) : '—'}</div>
-          <div><span class="k">Current:</span> ${result ? Components.fmtA(result.I) : '—'}</div>
-          <div><span class="k">Power:</span> ${result ? (Math.abs(result.V * result.I) * 1000).toFixed(1) + ' mW' : '—'}</div>
-        </div>
-        <button class="wb-btn danger" id="inspDelete">Delete</button>
-      `;
-      fields.forEach((f, i) => {
-        const el = document.getElementById(`field_${i}`);
-        if (!el) return;
-        el.addEventListener('input', e => f.change(e.target.value));
-        el.addEventListener('change', e => f.change(e.target.value));
-      });
-      document.getElementById('inspDelete').addEventListener('click', () => Workbench.deletePart(part.id));
-    } else if (sel.kind === 'wire') {
-      body.innerHTML = `
-        <div style="font-weight:600;margin-bottom:8px;">Wire</div>
-        <p class="muted">Zero-resistance connection.</p>
-        <button class="wb-btn danger" id="inspDelete">Delete</button>
-      `;
-      document.getElementById('inspDelete').addEventListener('click', () => Workbench.deleteWire(sel.id));
-    }
+  function renderSchematic() {
+    const svg = document.getElementById('schematic');
+    if (!svg || !currentCircuit) return;
+    Circuits.render(svg, currentCircuit, solverResult, true);
   }
 
-  function renderField(f, i) {
-    if (f.type === 'select') {
-      return `<div class="inspector-field">
-        <label>${f.label}</label>
-        <select id="field_${i}">
-          ${f.options.map(o => `<option value="${o}" ${o === f.value ? 'selected' : ''}>${o}</option>`).join('')}
-        </select>
-      </div>`;
-    }
-    return `<div class="inspector-field">
-      <label>${f.label}</label>
-      <input id="field_${i}" type="${f.type}" min="${f.min ?? ''}" max="${f.max ?? ''}" step="${f.step ?? ''}" value="${f.value}">
-    </div>`;
-  }
-
-  // Monkey-patch so inspector can read the last result
-  const origUpdate = Workbench.updateResults;
-  Workbench.updateResults = function(r) { Workbench._lastResult = r; origUpdate(r); };
-
-  // Initial
-  doSolve();
-  updateInspector(null);
+  // ---- Boot ----
+  switchLab('6.1');
 })();
